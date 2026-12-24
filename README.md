@@ -82,7 +82,7 @@ The PHP 8.5 and Laravel 13 floor is **intentional**, not an oversight. This pack
 
 **Security**
 - SSRF hardening (`SsrfGuard`): outbound fetches are HTTPS-only and must resolve exclusively to public IPs; `security.allowed_hosts` is the explicit escape hatch
-- Unknown signers are fetched off the verification path (`http_signatures.queue_unknown_actors`)
+- Unknown signers are fetched synchronously and verified (SSRF-guarded, signed GET) so first-time interactions are not lost; set `http_signatures.queue_unknown_actors=true` to queue a background fetch and reject with 401 instead
 - Central normalized block enforcement for every inbound activity (not just follows)
 - Inbox allowlist (normalized domains) and windowed per-actor/per-domain quotas that fail open
 - Always-on rejected-request audit log (`inbox_logs`) with configurable retention
@@ -143,6 +143,7 @@ The PHP 8.5 and Laravel 13 floor is **intentional**, not an oversight. This pack
 **Artisan Commands**
 - `activitypub:create-actor` — creates a local actor with RSA key pair
 - `activitypub:deliver-content` — manually delivers content with `--debug` mode for synchronous delivery with response table
+- `activitypub:repair-outbox` — sends the missing `Create` for outbound objects that only have `Update` activities (pairs with the draft-to-published fix); idempotent, `--dry-run` supported
 - `activitypub:prune-activities` — prunes old federation data (delivered/received activities, the inbox audit log and stale interactions) using the `retention.*` windows (all default to 30 days); per-run overrides via `--days`, `--received-days`, `--inbox-logs-days`, `--interactions-days` and `--dry-run`. Registered on Laravel's scheduler to run **daily** (`withoutOverlapping()`), so it is enforced automatically once `php artisan schedule:run` is wired to cron.
 
 ## Installation
@@ -168,6 +169,7 @@ ACTIVITYPUB_DOMAIN=https://your-domain.com               # Actor identifiers dom
 ACTIVITYPUB_FEDERATION_ENABLED=true                      # Enable outbound federation
 ACTIVITYPUB_FEDIVERSE_ENABLED=true                       # Enable Blade-based fediverse web UI
 ACTIVITYPUB_RESOLVE_TIMEOUT=10                           # Timeout for WebFinger/actor resolution (seconds)
+ACTIVITYPUB_QUEUE_UNKNOWN_ACTORS=false                   # true = queue actor fetch and return 401 (drops the first activity)
 
 # Queue (delivery + inbound processing)
 ACTIVITYPUB_QUEUE_CONNECTION=redis                       # Queue connection (null = app default)
@@ -209,7 +211,7 @@ ACTIVITYPUB_MAX_RESPONSE_BYTES=2000000                   # Max remote fetch resp
 A few of the new settings are config-file only (no environment variable), because they are lists or security policy rather than scalars:
 
 - `security.allowed_hosts` — hosts exempt from DNS resolution checks during outbound fetches (private IP literals are still rejected). Intended for trusted internal test targets only.
-- `http_signatures.queue_unknown_actors` (default `true`) — queue a `FetchRemoteActor` job instead of fetching synchronously on the signature-verification request path.
+- `http_signatures.queue_unknown_actors` (default `false`) — when true, queue a `FetchRemoteActor` job and reject the request with 401 instead of verifying via a synchronous signed fetch. The default fetches the unknown actor inline (SSRF-guarded) because a queued fetch loses the activity: senders do not retry 4xx responses.
 - `inbox.allowlist.domains` — the allowed domain list, matched through `DomainNormalizer`. Enabling the allowlist with an empty list is treated as "not configured" and allows traffic.
 - `activitypub.actor_model` — the actor model class used for DI and route binding.
 

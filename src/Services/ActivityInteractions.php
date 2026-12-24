@@ -2,10 +2,12 @@
 
 namespace DanielPetrica\LaravelActivityPub\Services;
 
+use DanielPetrica\LaravelActivityPub\Contracts\FederatableContentContract;
 use DanielPetrica\LaravelActivityPub\Enums\InteractionStatus;
 use DanielPetrica\LaravelActivityPub\Enums\InteractionType;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
 use DanielPetrica\LaravelActivityPub\Models\Interaction;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
@@ -114,13 +116,10 @@ final class ActivityInteractions
     /** @return Collection<int, Interaction> */
     public static function recentForModel(Model $model, InteractionType $type, int $limit = 20): Collection
     {
-        return Interaction::query()
-            ->active()
-            ->ofType(type: $type)
-            ->forObject(
-                objectType: $model->getMorphClass(),
-                objectId: (string) $model->getKey(),
-            )
+        return self::forModelObject(
+            query: Interaction::query()->active()->ofType(type: $type),
+            model: $model,
+        )
             ->orderByDesc('created_at')
             ->limit($limit)
             ->get();
@@ -130,14 +129,45 @@ final class ActivityInteractions
 
     private static function countForType(Model $model, InteractionType $type): int
     {
-        return Interaction::query()
-            ->active()
-            ->ofType(type: $type)
-            ->forObject(
-                objectType: $model->getMorphClass(),
-                objectId: (string) $model->getKey(),
-            )
-            ->count();
+        return self::forModelObject(
+            query: Interaction::query()->active()->ofType(type: $type),
+            model: $model,
+        )->count();
+    }
+
+    /**
+     * Constrain a query to interactions on the given model.
+     *
+     * Inbound Like/Announce handlers store the target as `remote_url` with the
+     * object's ActivityPub IRI because they only receive that URL. For a
+     * federatable content model that IRI is derived from the model, so include
+     * those rows alongside the polymorphic `(morph class, primary key)` rows.
+     */
+    /**
+     * @param  Builder<Interaction>  $query
+     * @return Builder<Interaction>
+     */
+    private static function forModelObject(Builder $query, Model $model): Builder
+    {
+        $objectType = $model->getMorphClass();
+        $objectId = (string) $model->getKey();
+        $activityPubId = $model instanceof FederatableContentContract
+            ? $model->getActivityPubId()
+            : null;
+
+        return $query->where(function (Builder $query) use ($objectType, $objectId, $activityPubId): void {
+            $query->where(function (Builder $query) use ($objectType, $objectId): void {
+                $query->where('object_type', '=', $objectType)
+                    ->where('object_id', '=', $objectId);
+            });
+
+            if (is_string($activityPubId) && $activityPubId !== '') {
+                $query->orWhere(function (Builder $query) use ($activityPubId): void {
+                    $query->where('object_type', '=', 'remote_url')
+                        ->where('object_id', '=', $activityPubId);
+                });
+            }
+        });
     }
 
     private static function existsForType(Model $model, Actor $actor, InteractionType $type): bool

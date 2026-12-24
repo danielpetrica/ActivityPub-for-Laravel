@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\Log;
 
 final class InboxProcessor
 {
-    /** @var array<string, Actor> */
-    private array $localActorCache = [];
+    /** @var list<Actor>|null */
+    private ?array $localActors = null;
 
     public function __construct(
         private HandlerRegistry $handlerRegistry,
@@ -494,51 +494,130 @@ final class InboxProcessor
      */
     protected function resolveLocalActor(array $payload): ?Actor
     {
-        $object = $payload['object'] ?? null;
+        $actors = $this->localActors();
 
+        if ($actors === []) {
+            return null;
+        }
+
+        $urls = $this->localActorCandidateUrls(payload: $payload);
+
+        // Exact actor IRI (Follow targets the actor directly, to/cc often list
+        // the local actor).
+        foreach ($urls as $url) {
+            foreach ($actors as $actor) {
+                if ($url === rtrim($actor->getActorId(), '/')) {
+                    return $actor;
+                }
+            }
+        }
+
+        // An object owned by a local actor (Like/Announce of a post, an Undo
+        // referencing one, ...) is nested under the actor IRI. Resolving by
+        // prefix works even when the sender omits to/cc, which several
+        // ActivityPub implementations do for Like and Announce.
+        foreach ($urls as $url) {
+            foreach ($actors as $actor) {
+                $actorId = rtrim($actor->getActorId(), '/');
+
+                if ($actorId !== '' && str_starts_with($url, $actorId.'/')) {
+                    return $actor;
+                }
+            }
+        }
+
+        // Legacy fallback for payloads that only carry a bare username/IRI
+        // whose path segment matches a local username.
         $candidates = [];
 
-        if (is_string($object)) {
-            $candidates[] = basename($object);
-        }
-
-        if (is_array($object)) {
-            $candidates = array_merge($candidates, array_filter([
-                is_string($object['object'] ?? null) ? basename($object['object']) : null,
-                is_string($object['id'] ?? null) ? basename($object['id']) : null,
-            ]));
-        }
-
-        $urls = array_merge(
-            (array) ($payload['to'] ?? []),
-            (array) ($payload['cc'] ?? []),
-        );
-
         foreach ($urls as $url) {
-            if (is_string($url)) {
-                $candidates[] = basename($url);
+            $path = parse_url($url, PHP_URL_PATH);
+            $basename = is_string($path) && $path !== '' ? basename($path) : $url;
+
+            if ($basename !== '') {
+                $candidates[] = $basename;
             }
         }
 
-        $candidates = array_unique(array_filter($candidates));
-
-        foreach ($candidates as $basename) {
-            if (isset($this->localActorCache[$basename])) {
-                return $this->localActorCache[$basename];
+        foreach (array_unique($candidates) as $basename) {
+            foreach ($actors as $actor) {
+                if ($actor->username === $basename) {
+                    return $actor;
+                }
             }
-        }
-
-        $actor = $this->actorModelClass()::query()
-            ->whereIn('username', $candidates)
-            ->first();
-
-        if ($actor !== null) {
-            $this->localActorCache[$actor->username] = $actor;
-
-            return $actor;
         }
 
         return null;
+    }
+
+    /**
+     * Collect URLs in the payload that may identify the local actor or one of
+     * its objects: the object itself, its attributedTo, and flat to/cc.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<string>
+     */
+    protected function localActorCandidateUrls(array $payload): array
+    {
+        $urls = [];
+
+        $add = static function (mixed $value) use (&$urls): void {
+            if (is_string($value) && $value !== '') {
+                $urls[] = $value;
+            }
+        };
+
+        $object = $payload['object'] ?? null;
+
+        if (is_string($object)) {
+            $add($object);
+        } elseif (is_array($object)) {
+            $add($object['id'] ?? null);
+            $add($object['object'] ?? null);
+            $add($object['url'] ?? null);
+
+            $attributedTo = $object['attributedTo'] ?? null;
+
+            if (is_string($attributedTo)) {
+                $add($attributedTo);
+            } elseif (is_array($attributedTo)) {
+                foreach ($attributedTo as $entry) {
+                    if (is_string($entry)) {
+                        $add($entry);
+                    } elseif (is_array($entry)) {
+                        $add($entry['id'] ?? null);
+                    }
+                }
+            }
+        }
+
+        foreach (['to', 'cc'] as $field) {
+            $values = $payload[$field] ?? [];
+
+            foreach (is_array($values) ? $values : [$values] as $value) {
+                if (is_string($value)) {
+                    $add($value);
+                } elseif (is_array($value)) {
+                    $add($value['id'] ?? null);
+                }
+            }
+        }
+
+        return array_values(array_unique($urls));
+    }
+
+    /**
+     * All local actors, loaded once per processor instance.
+     *
+     * @return list<Actor>
+     */
+    protected function localActors(): array
+    {
+        if ($this->localActors === null) {
+            $this->localActors = $this->actorModelClass()::query()->get()->all();
+        }
+
+        return $this->localActors;
     }
 
     /**

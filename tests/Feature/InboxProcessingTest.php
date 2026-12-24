@@ -132,6 +132,40 @@ it('records incoming Like activity', function (): void {
     ]);
 });
 
+it('records an incoming Like addressed only by the local object URL', function (): void {
+    config()->set(key: 'activitypub.http_signatures.enabled', value: false);
+    config()->set(key: 'activitypub.federation.enabled', value: false);
+
+    $objectUrl = $this->actor->actor_id.'/posts/local-slug';
+
+    $response = $this->postJson(
+        uri: route(name: 'activitypub.actor.inbox.store', parameters: ['actor' => $this->actor->username]),
+        data: [
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'type' => 'Like',
+            'actor' => 'https://example.com/users/remote',
+            'object' => $objectUrl,
+        ],
+    );
+
+    $response->assertStatus(status: 202);
+
+    $this->assertDatabaseHas(table: 'activities', data: [
+        'actor_id' => $this->actor->id,
+        'type' => 'Like',
+        'object_id' => $objectUrl,
+        'is_incoming' => true,
+    ]);
+
+    $this->assertDatabaseHas(table: 'interactions', data: [
+        'type' => 'Like',
+        'actor_id' => $this->actor->id,
+        'object_type' => 'remote_url',
+        'object_id' => $objectUrl,
+        'status' => 'Active',
+    ]);
+});
+
 it('processes incoming Undo Follow and removes follower', function (): void {
     config()->set(key: 'activitypub.http_signatures.enabled', value: false);
     config()->set(key: 'activitypub.federation.enabled', value: false);

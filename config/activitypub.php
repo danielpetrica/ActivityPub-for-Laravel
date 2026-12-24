@@ -80,10 +80,11 @@ return [
         'max_clock_skew' => 120,
 
         // When a signed request arrives from an actor that is not yet cached,
-        // queue a background FetchRemoteActor job instead of performing a
-        // synchronous outbound fetch on the verification request path. The
-        // request is rejected with 401 and retried once the actor is stored.
-        'queue_unknown_actors' => true,
+        // resolve the actor synchronously (SSRF-guarded, signed fetch) so the
+        // request can be verified and processed. The original behaviour of
+        // queuing a background fetch and returning 401 is preserved behind this
+        // flag, but it loses activities: senders do not retry a 4xx response.
+        'queue_unknown_actors' => env('ACTIVITYPUB_QUEUE_UNKNOWN_ACTORS', false),
     ],
 
     /*

@@ -2,6 +2,7 @@
 
 use DanielPetrica\LaravelActivityPub\Contracts\ActorContract;
 use DanielPetrica\LaravelActivityPub\Contracts\FederatableContentContract;
+use DanielPetrica\LaravelActivityPub\Models\Activity;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
 use DanielPetrica\LaravelActivityPub\Traits\FederatesContent;
 use Illuminate\Database\Eloquent\Model;
@@ -18,7 +19,7 @@ class FederatesContentPost extends Model implements FederatableContentContract
 
     public function shouldFederate(): bool
     {
-        return (bool) ($this->should_federate ?? true);
+        return (bool) ($this->should_federate ?? true) && $this->status === 'published';
     }
 
     public function isActivityPubPinned(): bool
@@ -248,4 +249,63 @@ it('preserves other attributes correctly when using the trait', function (): voi
     $post->save();
 
     expect($post->fresh()->title)->toBe('Updated Title');
+});
+
+it('sends a Create, not an Update, when a draft becomes published', function (): void {
+    config()->set('activitypub.federation.enabled', true);
+    config()->set('activitypub.http_signatures.enabled', false);
+
+    $post = FederatesContentPost::query()->create([
+        'title' => 'Draft Post',
+        'status' => 'draft',
+    ]);
+
+    expect(Activity::query()->where('type', '=', 'Create')->count())->toBe(0);
+
+    $post->update(['status' => 'published']);
+
+    expect(Activity::query()->where('type', '=', 'Create')->count())->toBe(1)
+        ->and(Activity::query()->where('type', '=', 'Update')->count())->toBe(0);
+
+    $activity = Activity::query()->where('type', '=', 'Create')->first();
+
+    expect($activity)->not->toBeNull()
+        ->and($activity->payload['type'])->toBe('Create')
+        ->and($activity->object_id)->toBe($post->getActivityPubId());
+});
+
+it('sends a Create when a model is created directly as published', function (): void {
+    config()->set('activitypub.federation.enabled', true);
+    config()->set('activitypub.http_signatures.enabled', false);
+
+    $post = FederatesContentPost::query()->create([
+        'title' => 'Published Post',
+        'status' => 'published',
+    ]);
+
+    $activity = Activity::query()->where('type', '=', 'Create')->first();
+
+    expect($activity)->not->toBeNull()
+        ->and($activity->object_id)->toBe($post->getActivityPubId());
+});
+
+it('sends an Update after a post has already federated', function (): void {
+    config()->set('activitypub.federation.enabled', true);
+    config()->set('activitypub.http_signatures.enabled', false);
+
+    $post = FederatesContentPost::query()->create([
+        'title' => 'Published Post',
+        'status' => 'published',
+    ]);
+
+    $post->update(['title' => 'Renamed Post']);
+
+    expect(Activity::query()->where('type', '=', 'Create')->count())->toBe(1)
+        ->and(Activity::query()->where('type', '=', 'Update')->count())->toBe(1);
+
+    $update = Activity::query()->where('type', '=', 'Update')->first();
+
+    expect($update)->not->toBeNull()
+        ->and($update->object_id)->toBe($post->getActivityPubId())
+        ->and($update->payload['type'])->toBe('Update');
 });

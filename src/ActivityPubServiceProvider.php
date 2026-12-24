@@ -19,6 +19,7 @@ use DanielPetrica\LaravelActivityPub\Actions\InboxProcessor;
 use DanielPetrica\LaravelActivityPub\Console\Commands\CreateActorCommand;
 use DanielPetrica\LaravelActivityPub\Console\Commands\DeliverContentCommand;
 use DanielPetrica\LaravelActivityPub\Console\Commands\PruneActivitiesCommand;
+use DanielPetrica\LaravelActivityPub\Console\Commands\RepairOutboxCommand;
 use DanielPetrica\LaravelActivityPub\Contracts\ActivityBuilderContract;
 use DanielPetrica\LaravelActivityPub\Contracts\ActorContract;
 use DanielPetrica\LaravelActivityPub\Contracts\ActorProfileContract;
@@ -174,6 +175,7 @@ final class ActivityPubServiceProvider extends ServiceProvider
                 CreateActorCommand::class,
                 DeliverContentCommand::class,
                 PruneActivitiesCommand::class,
+                RepairOutboxCommand::class,
             ]);
 
             $this->registerPruneSchedule();

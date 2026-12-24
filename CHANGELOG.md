@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`activitypub:repair-outbox` command**: synthesises and delivers the missing `Create` for outbound objects that only have `Update` activities (the signature of the draft-to-published federation bug). Idempotent, supports `--dry-run`.
 - **Mentions**: `@user@host` mentions found in published content are resolved and delivered to each mention's inbox; mention `tag` objects and flat `to`/`cc` addressing are emitted on the wire.
 - **Object-level `sensitive` and custom emoji tags (opt-in)**: the built object now carries `sensitive: true` when the content model (or actor) exposes `getActivityPubSensitive()` / `isActivityPubSensitive()` / a `sensitive` or `activitypub_sensitive` attribute, and custom emoji as ActivityStreams `Emoji` tags when it exposes `getActivityPubEmoji()` / `getActivityPubEmojis()` / an `activitypub_emoji` map. Both are absent by default, so existing models keep byte-identical wire output; malformed emoji entries are skipped, never thrown.
 - **Outbound `Block` / `Undo(Block)`**: `ActivityPub::sendBlock()` builds and delivers a `Block` activity to the target inbox; `ActivityPub::sendUnblock($actor, $remoteActor)` records and delivers the matching `Undo(Block)`. Inbound `Block`/`Undo(Block)` handling is symmetric.
@@ -38,6 +39,11 @@
 
 ### Fixed
 
+- Publishing a draft now emits `Create` instead of `Update`. The `FederatesContent` trait evaluated `shouldFederate()` after the new attributes were applied, so a draft-to-published save looked like an update; remote servers ignored the Update for an object they had never seen and the post stayed invisible on the fediverse. The trait now evaluates the persisted attributes and also stops trusting the stale `wasRecentlyCreated` flag on an instance that was updated after creation.
+- Incoming activities from an unknown remote actor are now verified by fetching the actor synchronously (default) instead of queueing a fetch and returning `401`. Senders do not retry a 4xx response, so the old behaviour silently dropped follows, likes and announces from non-followers. `http_signatures.queue_unknown_actors` still restores the background-fetch behaviour.
+- Incoming `Like`/`Announce`/`Undo` activities addressed only by the local object IRI (without `to`/`cc`, as some servers send) now resolve the local actor by the object's actor prefix instead of being dropped as "Could not resolve local actor".
+- `ActivityInteractions` counts and recent-interaction queries now include inbound `remote_url` interactions whose object IRI belongs to a federatable content model, so likes/boosts stored by the inbox handlers show up for the local post.
+- Account deletions (`Delete` of the actor itself) from actors we have never stored are acknowledged with `202` as a no-op instead of flooding the rejected-request audit log with expected `401`s (the actor document is already `410 Gone`, so its signature can never be verified).
 - Delivery retries are tracked per inbox and can be rescheduled or dead-lettered instead of being retried blindly.
 - `POST /fediverse/follow` is idempotent: a repeated follow of an already-followed (or pending) account now redirects with an "already following"/"already pending" message instead of failing on the `following` unique index, and records/delivers no second `Follow` activity. The Discover page derives its follow state from the `following` table, so it stays correct after outgoing Follow activities are pruned.
 - The synchronous delivery path (`ActivityDispatcher::dispatchToFollowersSync`, used by `activitypub:deliver-content --debug`) now records per-inbox `activity_deliveries` rows and derives the aggregate activity status from them, matching the queued `DeliverActivity` path instead of marking the activity delivered on the first successful inbox. Transient 429/5xx sync attempts stay pending (reschedulable); terminal 4xx/3xx and refused inboxes fail.
@@ -56,7 +62,7 @@
 
 - RFC 9421 (`Signature-Input`/structured fields) support plus minimum signed-component enforcement.
 - `SsrfGuard` enforces HTTPS-only, public-IP-only outbound fetches with a `security.allowed_hosts` escape hatch, and now pins the actual connection to a validated IP (`CURLOPT_RESOLVE`) so Guzzle cannot re-resolve the hostname after validation (DNS rebinding). The curl extension is now a hard requirement (`ext-curl`), so the pin is always active instead of silently degrading to the pre-flight resolution check only.
-- Unknown signers are fetched off the verification request path (`http_signatures.queue_unknown_actors`).
+- Unknown signers are fetched synchronously through `SsrfGuard` (signed GET, timeout, response-size/content-type caps) and then verified. If a deployment prefers the old background-fetch behaviour, `http_signatures.queue_unknown_actors=true` still queues the fetch and rejects with 401 (at the cost of dropping the activity).
 - Central normalized block enforcement for all inbound activities.
 - Inbox allowlist and quotas bound hostile instances.
 - Always-on rejected-request audit log.

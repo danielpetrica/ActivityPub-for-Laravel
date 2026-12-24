@@ -8,6 +8,7 @@ use DanielPetrica\LaravelActivityPub\Http\Signatures\SignatureParser;
 use DanielPetrica\LaravelActivityPub\Http\Signatures\SignatureVerifier;
 use DanielPetrica\LaravelActivityPub\Jobs\FetchRemoteActor;
 use DanielPetrica\LaravelActivityPub\Models\RemoteActor;
+use DanielPetrica\LaravelActivityPub\Services\RemoteActorResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -131,6 +132,10 @@ final class VerifyHttpSignature
                 ['error' => 'keyId must use HTTPS.'],
                 401,
             );
+        }
+
+        if ($this->ignoreUnknownActorSelfDelete(request: $request, actorUrl: $actorUrl)) {
+            return response()->json(['status' => 'accepted'], 202);
         }
 
         $remoteActor = $this->resolveRemoteActor(actorUrl: $actorUrl);
@@ -304,7 +309,6 @@ final class VerifyHttpSignature
             }
         }
 
-        // Resolve remote actor (cache only — never fetch on the request path).
         $actorUrl = str_replace('#main-key', '', $keyId);
 
         if (parse_url($actorUrl, PHP_URL_SCHEME) !== 'https') {
@@ -312,6 +316,10 @@ final class VerifyHttpSignature
                 ['error' => 'keyId must use HTTPS.'],
                 401,
             );
+        }
+
+        if ($this->ignoreUnknownActorSelfDelete(request: $request, actorUrl: $actorUrl)) {
+            return response()->json(['status' => 'accepted'], 202);
         }
 
         $remoteActor = $this->resolveRemoteActor(actorUrl: $actorUrl);
@@ -378,9 +386,13 @@ final class VerifyHttpSignature
     }
 
     /**
-     * Resolve an already-cached remote actor only. On a miss, queue a
-     * background fetch and fail closed (401) instead of performing an
-     * attacker-controlled synchronous outbound HTTP request.
+     * Resolve the remote actor for keyId. An already-known actor is read from
+     * the database. An unknown actor is fetched synchronously by default so
+     * the request can be verified and processed; senders do not retry a 401,
+     * so queueing the fetch and rejecting the request silently drops follows,
+     * likes and announces from non-followers. Set
+     * `http_signatures.queue_unknown_actors` to true to keep the old
+     * background-fetch-and-reject behaviour.
      */
     protected function resolveRemoteActor(string $actorUrl): ?RemoteActor
     {
@@ -388,10 +400,45 @@ final class VerifyHttpSignature
             ->where('actor_url', '=', $actorUrl)
             ->first();
 
-        if ($remoteActor === null && (bool) config('activitypub.http_signatures.queue_unknown_actors', true)) {
-            FetchRemoteActor::dispatch(actorUri: $actorUrl);
+        if ($remoteActor !== null) {
+            return $remoteActor;
         }
 
-        return $remoteActor;
+        if ((bool) config('activitypub.http_signatures.queue_unknown_actors', false)) {
+            FetchRemoteActor::dispatch(actorUri: $actorUrl);
+
+            return null;
+        }
+
+        return app(RemoteActorResolver::class)->resolve(actorUri: $actorUrl);
+    }
+
+    /**
+     * Account deletion is broadcast to every known inbox, including servers
+     * that never stored the actor. The actor document is already gone (410),
+     * so its signature can never be verified. When the actor is unknown we
+     * hold no state for it: acknowledge the no-op with 202 instead of
+     * flooding the rejected-request log with expected 401s. Verified Deletes
+     * for known actors still go through the normal signature checks.
+     */
+    protected function ignoreUnknownActorSelfDelete(Request $request, string $actorUrl): bool
+    {
+        if (RemoteActor::query()->where('actor_url', '=', $actorUrl)->exists()) {
+            return false;
+        }
+
+        $payload = json_decode($request->getContent(), true);
+
+        if (! is_array($payload) || ($payload['type'] ?? null) !== 'Delete') {
+            return false;
+        }
+
+        $actor = $payload['actor'] ?? null;
+        $object = $payload['object'] ?? null;
+
+        return is_string($actor)
+            && is_string($object)
+            && $actor !== ''
+            && $actor === $object;
     }
 }

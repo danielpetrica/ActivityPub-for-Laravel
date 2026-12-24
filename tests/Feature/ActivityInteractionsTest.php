@@ -1,9 +1,12 @@
 <?php
 
+use DanielPetrica\LaravelActivityPub\Contracts\ActorContract;
+use DanielPetrica\LaravelActivityPub\Contracts\FederatableContentContract;
 use DanielPetrica\LaravelActivityPub\Enums\InteractionStatus;
 use DanielPetrica\LaravelActivityPub\Enums\InteractionType;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
 use DanielPetrica\LaravelActivityPub\Models\Interaction;
+use DanielPetrica\LaravelActivityPub\Models\RemoteActor;
 use DanielPetrica\LaravelActivityPub\Services\ActivityInteractions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -29,6 +32,89 @@ final class InteractionTestPost extends Model
  * exposes the two values the inbox handlers persist for remote content:
  * `object_type` = 'remote_url' and `object_id` = the full URL.
  */
+final class InteractionFederatablePost extends Model implements FederatableContentContract
+{
+    protected $table = 'interaction_test_posts';
+
+    /** @var list<string> */
+    protected $fillable = ['title'];
+
+    public function getActivityPubId(): string
+    {
+        return 'https://example.com/users/tester/posts/'.$this->getKey();
+    }
+
+    public function shouldFederate(): bool
+    {
+        return true;
+    }
+
+    public function isActivityPubPinned(): bool
+    {
+        return false;
+    }
+
+    public function activityPubActor(): ActorContract
+    {
+        return Actor::query()->firstOrFail();
+    }
+
+    public function getActivityPubType(): string
+    {
+        return 'Article';
+    }
+
+    public function getActivityPubName(): ?string
+    {
+        return $this->title;
+    }
+
+    public function getActivityPubContent(): string
+    {
+        return 'content';
+    }
+
+    public function getActivityPubSummary(): ?string
+    {
+        return null;
+    }
+
+    public function getActivityPubUrl(): string
+    {
+        return $this->getActivityPubId();
+    }
+
+    public function getActivityPubPublishedAt(): string
+    {
+        return now()->toIso8601String();
+    }
+
+    public function getActivityPubAttributedTo(): string
+    {
+        return 'https://example.com/users/tester';
+    }
+
+    public function getActivityPubTo(): string
+    {
+        return 'https://www.w3.org/ns/activitystreams#Public';
+    }
+
+    public function getActivityPubCc(): string
+    {
+        return '';
+    }
+
+    public function getActivityPubAttachments(): array
+    {
+        return [];
+    }
+
+    public function getActivityPubTags(): array
+    {
+        return [];
+    }
+}
+
 final class InteractionRemoteUrl extends Model
 {
     private string $url = '';
@@ -520,4 +606,28 @@ it('reverses an Announce interaction when Undo(Announce) is received', function 
     ]);
 
     expect(ActivityInteractions::boostCount((new InteractionRemoteUrl)->withUrl($url)))->toBe(0);
+});
+
+it('counts remote_url interactions for a federatable content model', function (): void {
+    $post = InteractionFederatablePost::query()->create(['title' => 'Federated post']);
+
+    $remote = RemoteActor::query()->create([
+        'actor_url' => 'https://example.com/users/remote-liker',
+        'inbox_url' => 'https://example.com/users/remote-liker/inbox',
+        'username' => 'remote-liker',
+        'domain' => 'example.com',
+    ]);
+
+    Interaction::query()->create([
+        'type' => InteractionType::Like,
+        'actor_id' => $this->actor->id,
+        'remote_actor_id' => $remote->id,
+        'object_type' => 'remote_url',
+        'object_id' => $post->getActivityPubId(),
+        'status' => InteractionStatus::Active,
+    ]);
+
+    expect(ActivityInteractions::likeCount($post))->toBe(1)
+        ->and(ActivityInteractions::boostCount($post))->toBe(0)
+        ->and(ActivityInteractions::recentForModel($post, InteractionType::Like))->toHaveCount(1);
 });

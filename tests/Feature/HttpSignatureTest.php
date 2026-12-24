@@ -3,6 +3,7 @@
 use DanielPetrica\LaravelActivityPub\Http\Middleware\VerifyHttpSignature;
 use DanielPetrica\LaravelActivityPub\Jobs\FetchRemoteActor;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
+use DanielPetrica\LaravelActivityPub\Models\InboxLog;
 use DanielPetrica\LaravelActivityPub\Models\RemoteActor;
 use DanielPetrica\LaravelActivityPub\Services\DeliveryClient;
 use DanielPetrica\LaravelActivityPub\Services\HttpSignatureService;
@@ -454,8 +455,9 @@ it('rejects draft-cavage POST signatures that do not cover the digest', function
     $response->assertJson(['error' => 'Signature must cover the digest component for POST requests.']);
 });
 
-it('rejects unknown remote actors and queues a background fetch', function (): void {
+it('rejects unknown remote actors and queues a background fetch when queueing is enabled', function (): void {
     Bus::fake();
+    config()->set('activitypub.http_signatures.queue_unknown_actors', true);
 
     $keys = generateTestKeyPair();
     $body = json_encode([
@@ -499,6 +501,120 @@ it('rejects unknown remote actors and queues a background fetch', function (): v
     Bus::assertDispatched(FetchRemoteActor::class, function (FetchRemoteActor $job): bool {
         return $job->actorUri === 'https://ghost.example.com/users/ghost';
     });
+});
+
+it('fetches an unknown actor synchronously and accepts the signed request', function (): void {
+    $keys = generateTestKeyPair();
+    $actorUrl = 'https://remote.example.com/users/newcomer';
+
+    Http::fake([
+        $actorUrl => Http::response(
+            [
+                '@context' => 'https://www.w3.org/ns/activitystreams',
+                'id' => $actorUrl,
+                'type' => 'Person',
+                'preferredUsername' => 'newcomer',
+                'inbox' => $actorUrl.'/inbox',
+                'publicKey' => [
+                    'id' => $actorUrl.'#main-key',
+                    'owner' => $actorUrl,
+                    'publicKeyPem' => $keys['public'],
+                ],
+            ],
+            200,
+            ['Content-Type' => 'application/activity+json'],
+        ),
+    ]);
+
+    $body = json_encode([
+        '@context' => 'https://www.w3.org/ns/activitystreams',
+        'type' => 'Create',
+        'actor' => $actorUrl,
+        'object' => ['type' => 'Note', 'content' => 'Hello from a new actor'],
+    ]);
+    $date = gmdate('D, d M Y H:i:s T');
+    $digest = 'SHA-256='.base64_encode(hash('sha256', $body, binary: true));
+
+    $signingString = buildSigningString([
+        '(request-target): post /inbox',
+        'host: localhost',
+        'date: '.$date,
+        'digest: '.$digest,
+    ]);
+
+    $signatureHeader = buildSignatureHeader(
+        $actorUrl,
+        $date,
+        $signingString,
+        $keys['private'],
+    );
+
+    $response = $this->postJson(
+        uri: '/inbox',
+        data: json_decode($body, true),
+        headers: [
+            'Date' => $date,
+            'Host' => 'localhost',
+            'Signature' => $signatureHeader,
+            'Digest' => $digest,
+            'Content-Type' => 'application/activity+json',
+        ],
+    );
+
+    $response->assertStatus(status: 202);
+
+    $remoteActor = RemoteActor::query()->where('actor_url', '=', $actorUrl)->first();
+
+    expect($remoteActor)->not->toBeNull()
+        ->and($remoteActor->public_key_pem)->toBe($keys['public']);
+});
+
+it('acknowledges an account deletion from an unknown actor without logging a rejection', function (): void {
+    $keys = generateTestKeyPair();
+    $actorUrl = 'https://remote.example.com/users/gone';
+
+    $body = json_encode([
+        '@context' => ['https://www.w3.org/ns/activitystreams', 'https://w3id.org/security/v1'],
+        'id' => $actorUrl.'#delete',
+        'type' => 'Delete',
+        'actor' => $actorUrl,
+        'object' => $actorUrl,
+        'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+    ]);
+    $date = gmdate('D, d M Y H:i:s T');
+    $digest = 'SHA-256='.base64_encode(hash('sha256', $body, binary: true));
+
+    $signingString = buildSigningString([
+        '(request-target): post /inbox',
+        'host: localhost',
+        'date: '.$date,
+        'digest: '.$digest,
+    ]);
+
+    $signatureHeader = buildSignatureHeader(
+        $actorUrl,
+        $date,
+        $signingString,
+        $keys['private'],
+    );
+
+    $response = $this->postJson(
+        uri: '/inbox',
+        data: json_decode($body, true),
+        headers: [
+            'Date' => $date,
+            'Host' => 'localhost',
+            'Signature' => $signatureHeader,
+            'Digest' => $digest,
+            'Content-Type' => 'application/activity+json',
+        ],
+    );
+
+    $response->assertStatus(status: 202)
+        ->assertJson(['status' => 'accepted']);
+
+    expect(InboxLog::query()->count())->toBe(0)
+        ->and(RemoteActor::query()->where('actor_url', '=', $actorUrl)->exists())->toBeFalse();
 });
 
 it('accepts a valid RFC 9421 signed request', function (): void {
