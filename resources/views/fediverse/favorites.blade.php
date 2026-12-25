@@ -18,14 +18,23 @@
                         Bookmark
                     </span>
 
+                    @php
+                        $safeObjectUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($bookmark->object_id);
+                    @endphp
                     <div class="flex-1">
-                        <a href="{{ $bookmark->object_id }}" target="_blank" rel="noopener noreferrer" class="text-sm">
-                            {{ Str::limit($bookmark->object_id, 100) }}
-                        </a>
+                        @if ($safeObjectUrl)
+                            <a href="{{ $safeObjectUrl }}" target="_blank" rel="noopener noreferrer" class="text-sm">
+                                {{ Str::limit($bookmark->object_id, 100) }}
+                            </a>
+                        @else
+                            <span class="text-sm">{{ Str::limit($bookmark->object_id, 100) }}</span>
+                        @endif
 
                         <div class="flex items-center gap-2 mt-1">
                             <span class="text-xs text-muted">{{ $bookmark->created_at->diffForHumans() }}</span>
-                            <a href="{{ $bookmark->object_id }}" target="_blank" rel="noopener noreferrer" class="badge badge-indigo">Open link ↗</a>
+                            @if ($safeObjectUrl)
+                                <a href="{{ $safeObjectUrl }}" target="_blank" rel="noopener noreferrer" class="badge badge-indigo">Open link ↗</a>
+                            @endif
                         </div>
                     </div>
                 </div>

@@ -3,6 +3,7 @@
 namespace DanielPetrica\LaravelActivityPub\Services;
 
 use DanielPetrica\LaravelActivityPub\Contracts\ActorContract;
+use DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper;
 use DanielPetrica\LaravelActivityPub\Helpers\SsrfGuard;
 use DanielPetrica\LaravelActivityPub\Jobs\FetchRemoteActor;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
@@ -171,21 +172,62 @@ final class RemoteActorResolver
     public function upsertFromData(string $actorUri, array $data): RemoteActor
     {
         $parts = parse_url($actorUri);
-        $domain = $parts['host'] ?? 'unknown';
-        $username = $data['preferredUsername'] ?? 'unknown';
+        $domain = is_array($parts) && is_string($parts['host'] ?? null) ? $parts['host'] : 'unknown';
+
+        $preferredUsername = $data['preferredUsername'] ?? null;
+        $username = is_string($preferredUsername) && $preferredUsername !== '' ? $preferredUsername : 'unknown';
+
+        $inbox = $data['inbox'] ?? null;
+        $inboxUrl = is_string($inbox) && $inbox !== '' ? $inbox : $actorUri.'/inbox';
+
+        $endpoints = $data['endpoints'] ?? null;
+        $sharedInbox = is_array($endpoints) ? ($endpoints['sharedInbox'] ?? null) : null;
+
+        $name = $data['name'] ?? null;
 
         return RemoteActor::query()->updateOrCreate(
             ['actor_url' => $actorUri],
             [
-                'inbox_url' => $data['inbox'] ?? $actorUri.'/inbox',
-                'shared_inbox_url' => $data['endpoints']['sharedInbox'] ?? null,
+                'inbox_url' => $inboxUrl,
+                'shared_inbox_url' => is_string($sharedInbox) ? $sharedInbox : null,
                 'public_key_pem' => $this->extractPublicKeyPem(data: $data),
                 'username' => $username,
                 'domain' => $domain,
-                'name' => $data['name'] ?? null,
-                'icon_url' => $data['icon']['url'] ?? null,
+                'name' => is_string($name) ? $name : null,
+                'icon_url' => $this->extractIconUrl(data: $data),
             ],
         );
+    }
+
+    /**
+     * Resolve the avatar URL from the various ActivityStreams `icon` shapes.
+     *
+     * `icon` is usually an Image object with a `url`, but some servers send a
+     * bare string (or an array of them). Only absolute http(s) URLs are kept so
+     * an actor cannot store a `javascript:`/`data:` value that the dashboard
+     * would later have to defend against.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function extractIconUrl(array $data): ?string
+    {
+        $icon = $data['icon'] ?? $data['image'] ?? null;
+
+        if (is_array($icon)) {
+            if (array_key_exists('url', $icon)) {
+                $icon = $icon['url'];
+            } elseif (array_key_exists(0, $icon)) {
+                $icon = $icon[0];
+            } else {
+                $icon = null;
+            }
+        }
+
+        if (is_array($icon)) {
+            $icon = $icon['url'] ?? null;
+        }
+
+        return ActivityPubHelper::safeUrl($icon, false);
     }
 
     /**

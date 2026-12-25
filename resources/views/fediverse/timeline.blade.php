@@ -14,11 +14,18 @@
                     $isAnnounce = $activity->type->value === 'Announce';
                     $object = $activity->payload['object'] ?? [];
                     $objContent = is_array($object) ? ($object['content'] ?? null) : null;
-                    $objName = is_array($object) ? ($object['name'] ?? null) : null;
+                    $objName = is_array($object) && is_string($object['name'] ?? null) ? $object['name'] : null;
                     $objUrl = is_array($object) ? ($object['url'] ?? $object['id'] ?? null) : ($object ?: null);
-                    $objPublished = is_array($object) ? ($object['published'] ?? null) : null;
+                    $objPublished = is_array($object) && is_string($object['published'] ?? null) ? $object['published'] : null;
                     $attachments = is_array($object) ? ($object['attachment'] ?? []) : [];
-                    $mediaAttachments = array_filter($attachments, fn ($a) => ($a['type'] ?? null) === 'Image' || ($a['mediaType'] ?? null) === 'image/png' || ($a['mediaType'] ?? null) === 'image/jpeg');
+                    $mediaAttachments = array_filter($attachments, fn ($a) => is_array($a) && (($a['type'] ?? null) === 'Image' || ($a['mediaType'] ?? null) === 'image/png' || ($a['mediaType'] ?? null) === 'image/jpeg'));
+
+                    $safeObjUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($objUrl);
+                    $safeMediaObjectUrl = is_string($object)
+                        ? \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($object)
+                        : null;
+                    $safeIconUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($activity->remoteActor?->icon_url, false);
+                    $sanitizedContent = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::sanitizeContent($objContent);
 
                     // Check if this is a DM (to field contains a specific user, not Public)
                     $toField = $activity->payload['to'] ?? $activity->payload['object']['to'] ?? [];
@@ -31,7 +38,7 @@
                     @if ($isAnnounce)
                         <div class="flex items-center gap-2 mb-2 text-xs text-muted">
                             <svg style="width:1rem;height:1rem;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                            <span>{{ $activity->remoteActor->name ?? $activity->remoteActor->username }} boosted</span>
+                            <span>{{ $activity->remoteActor?->name ?? $activity->remoteActor?->username }} boosted</span>
                         </div>
                     @endif
 
@@ -44,8 +51,8 @@
                     @endif
 
                     <div class="flex items-center gap-3 mb-3">
-                        @if ($activity->remoteActor && $activity->remoteActor->icon_url)
-                            <img src="{{ $activity->remoteActor->icon_url }}" alt="" style="width:2.5rem;height:2.5rem;border-radius:9999px;flex-shrink:0;">
+                        @if ($safeIconUrl)
+                            <img src="{{ $safeIconUrl }}" alt="" style="width:2.5rem;height:2.5rem;border-radius:9999px;flex-shrink:0;">
                         @else
                             <div style="width:2.5rem;height:2.5rem;border-radius:9999px;background:var(--color-gray-200);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--color-gray-500);font-size:0.875rem;font-weight:500;">
                                 {{ strtoupper(substr($activity->remoteActor->username ?? '?', 0, 1)) }}
@@ -54,8 +61,8 @@
 
                         <div class="flex-1">
                             <div class="flex items-center gap-2">
-                                <span class="text-sm">{{ $activity->remoteActor->name ?? $activity->remoteActor->username }}</span>
-                                <span class="text-xs text-muted">@ {{ $activity->remoteActor->username }}@{{ $activity->remoteActor->domain }}</span>
+                                <span class="text-sm">{{ $activity->remoteActor?->name ?? $activity->remoteActor?->username }}</span>
+                                <span class="text-xs text-muted">{{ ($activity->remoteActor?->username ?? '?').'@'.($activity->remoteActor?->domain ?? '?') }}</span>
                             </div>
                             <p class="text-xs text-muted">
                                 @if ($objPublished)
@@ -66,8 +73,8 @@
                             </p>
                         </div>
 
-                        @if ($objUrl)
-                            <a href="{{ $objUrl }}" target="_blank" rel="noopener noreferrer" class="text-muted" style="flex-shrink:0;">
+                        @if ($safeObjUrl)
+                            <a href="{{ $safeObjUrl }}" target="_blank" rel="noopener noreferrer" class="text-muted" style="flex-shrink:0;">
                                 <svg style="width:1rem;height:1rem;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
                             </a>
                         @endif
@@ -77,18 +84,27 @@
                         <h3 class="h4 mb-1">{{ $objName }}</h3>
                     @endif
 
-                    @if ($objContent)
-                        <div class="text-sm post-content">{!! \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::sanitizeContent($objContent) !!}</div>
+                    @if ($sanitizedContent !== '')
+                        <div class="text-sm post-content">{!! $sanitizedContent !!}</div>
                     @elseif($isAnnounce && is_string($object))
-                        <p class="text-xs text-muted">Boosted: <a href="{{ $object }}" target="_blank" rel="noopener noreferrer">{{ $object }}</a></p>
+                        <p class="text-xs text-muted">Boosted:
+                            @if ($safeMediaObjectUrl)
+                                <a href="{{ $safeMediaObjectUrl }}" target="_blank" rel="noopener noreferrer">{{ $object }}</a>
+                            @else
+                                {{ $object }}
+                            @endif
+                        </p>
                     @endif
 
                     @if (!empty($mediaAttachments))
                         <div class="mt-3 grid grid-2 gap-2">
                             @foreach ($mediaAttachments as $media)
-                                @php $mediaUrl = $media['url'] ?? $media['href'] ?? null; @endphp
-                                @if ($mediaUrl)
-                                    <img src="{{ $mediaUrl }}" alt="" class="rounded w-full" style="height:12rem;object-fit:cover;" loading="lazy">
+                                @php
+                                    $mediaUrl = $media['url'] ?? $media['href'] ?? null;
+                                    $safeMediaUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($mediaUrl, false);
+                                @endphp
+                                @if ($safeMediaUrl)
+                                    <img src="{{ $safeMediaUrl }}" alt="" class="rounded w-full" style="height:12rem;object-fit:cover;" loading="lazy">
                                 @endif
                             @endforeach
                         </div>

@@ -9,7 +9,8 @@
         "laravel/framework": "^13.0",
         "ext-openssl": "*",
         "ext-json": "*",
-        "ext-curl": "*"
+        "ext-curl": "*",
+        "ext-dom": "*"
     },
     "autoload": {
         "psr-4": {

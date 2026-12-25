@@ -83,3 +83,70 @@ it('returns a null key when no key is present', function (): void {
 
     expect($actor->public_key_pem)->toBeNull();
 });
+
+it('stores the avatar url from an Image icon object', function (): void {
+    $actor = app(RemoteActorResolver::class)->upsertFromData(
+        actorUri: 'https://icons.example.com/users/image-object',
+        data: [
+            'preferredUsername' => 'image-object',
+            'icon' => ['type' => 'Image', 'url' => 'https://cdn.example.com/avatar.png'],
+        ],
+    );
+
+    expect($actor->icon_url)->toBe('https://cdn.example.com/avatar.png');
+});
+
+it('stores the avatar url from a bare string icon', function (): void {
+    $actor = app(RemoteActorResolver::class)->upsertFromData(
+        actorUri: 'https://icons.example.com/users/string-icon',
+        data: [
+            'preferredUsername' => 'string-icon',
+            'icon' => 'https://cdn.example.com/avatar.png',
+        ],
+    );
+
+    expect($actor->icon_url)->toBe('https://cdn.example.com/avatar.png');
+});
+
+it('stores the avatar url from a list shaped icon', function (): void {
+    $actor = app(RemoteActorResolver::class)->upsertFromData(
+        actorUri: 'https://icons.example.com/users/list-icon',
+        data: [
+            'preferredUsername' => 'list-icon',
+            'icon' => [['type' => 'Image', 'url' => 'https://cdn.example.com/avatar.png']],
+        ],
+    );
+
+    expect($actor->icon_url)->toBe('https://cdn.example.com/avatar.png');
+});
+
+it('does not store unsafe avatar urls', function (): void {
+    $actor = app(RemoteActorResolver::class)->upsertFromData(
+        actorUri: 'https://icons.example.com/users/evil-icon',
+        data: [
+            'preferredUsername' => 'evil-icon',
+            'icon' => ['type' => 'Image', 'url' => 'javascript:alert(1)'],
+        ],
+    );
+
+    expect($actor->icon_url)->toBeNull();
+});
+
+it('coerces malformed actor fields instead of failing', function (): void {
+    $actor = app(RemoteActorResolver::class)->upsertFromData(
+        actorUri: 'https://malformed.example.com/users/weird',
+        data: [
+            'preferredUsername' => ['not', 'a', 'string'],
+            'name' => ['not', 'a', 'string'],
+            'inbox' => ['not', 'a', 'string'],
+            'endpoints' => 'not-an-array',
+            'image' => ['type' => 'Image', 'url' => 'https://cdn.example.com/avatar.png'],
+        ],
+    );
+
+    expect($actor->username)->toBe('unknown')
+        ->and($actor->name)->toBeNull()
+        ->and($actor->inbox_url)->toBe('https://malformed.example.com/users/weird/inbox')
+        ->and($actor->shared_inbox_url)->toBeNull()
+        ->and($actor->icon_url)->toBe('https://cdn.example.com/avatar.png');
+});

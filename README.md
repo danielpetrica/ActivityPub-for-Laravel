@@ -14,11 +14,15 @@ A **server-to-server (S2S)** ActivityPub federation implementation for Laravel 1
 | --- | --- |
 | PHP | `^8.5` |
 | Laravel | `^13.0` |
-| PHP extension | `ext-curl`, `ext-openssl`, `ext-json` |
+| PHP extension | `ext-curl`, `ext-dom`, `ext-openssl`, `ext-json` |
 
 `ext-curl` is required: it backs the outbound federation transport and the
 `SsrfGuard` connection pin (`CURLOPT_RESOLVE`) that closes the DNS-rebinding
 window between the pre-flight SSRF check and the actual connect.
+
+`ext-dom` is required: remote actor bios and post content are rendered through
+an HTML5-parser allowlist sanitizer (`ActivityPubHelper::sanitizeContent()`)
+instead of a regex filter.
 
 The PHP 8.5 and Laravel 13 floor is **intentional**, not an oversight. This package targets current language and framework features and does not backport to older releases. Older PHP and Laravel versions are **unsupported**: bug reports and pull requests whose only purpose is to re-enable older runtimes will not be accepted.
 

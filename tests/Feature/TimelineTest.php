@@ -2,9 +2,12 @@
 
 use DanielPetrica\LaravelActivityPub\Contracts\ActorContract;
 use DanielPetrica\LaravelActivityPub\Enums\FollowerStatus;
+use DanielPetrica\LaravelActivityPub\Enums\InteractionStatus;
+use DanielPetrica\LaravelActivityPub\Enums\InteractionType;
 use DanielPetrica\LaravelActivityPub\Models\Activity;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
 use DanielPetrica\LaravelActivityPub\Models\Follower;
+use DanielPetrica\LaravelActivityPub\Models\Interaction;
 use DanielPetrica\LaravelActivityPub\Models\RemoteActor;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\Schema;
@@ -400,4 +403,138 @@ it('orders activities by newest first', function (): void {
     // Both should appear, and the page renders them in order
     $response->assertSee('Newer post');
     $response->assertSee('Older post');
+});
+
+it('renders sanitized federated post content as html', function (): void {
+    Activity::query()->create([
+        'actor_id' => $this->actor->id,
+        'remote_actor_id' => $this->remoteActor->id,
+        'type' => 'Create',
+        'object_type' => 'Note',
+        'object_id' => 'https://mastodon.social/users/alice/statuses/1',
+        'payload' => [
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'type' => 'Create',
+            'object' => [
+                'type' => 'Note',
+                'content' => '<p>Hello <strong>world</strong></p><script>alert("xss")</script>',
+            ],
+        ],
+        'status' => 'delivered',
+        'is_incoming' => true,
+    ]);
+
+    $response = $this->actingAs($this->user)->get(route('fediverse.timeline'));
+
+    $response->assertOk();
+    $response->assertSee('<p>Hello <strong>world</strong></p>', false);
+    $response->assertDontSee('&lt;p&gt;', false);
+    $response->assertDontSee('<script', false);
+    $response->assertDontSee('alert("xss")', false);
+});
+
+it('does not link unsafe object urls', function (): void {
+    Activity::query()->create([
+        'actor_id' => $this->actor->id,
+        'remote_actor_id' => $this->remoteActor->id,
+        'type' => 'Create',
+        'object_type' => 'Note',
+        'object_id' => 'https://mastodon.social/users/alice/statuses/1',
+        'payload' => [
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'type' => 'Create',
+            'object' => [
+                'type' => 'Note',
+                'content' => '<p>click bait</p>',
+                'url' => 'javascript:alert(1)',
+            ],
+        ],
+        'status' => 'delivered',
+        'is_incoming' => true,
+    ]);
+
+    $response = $this->actingAs($this->user)->get(route('fediverse.timeline'));
+
+    $response->assertOk();
+    $response->assertSee('click bait');
+    $response->assertDontSee('javascript:', false);
+});
+
+it('does not double escape html entities in the outbox preview', function (): void {
+    Activity::query()->create([
+        'actor_id' => $this->actor->id,
+        'remote_actor_id' => $this->remoteActor->id,
+        'type' => 'Create',
+        'object_type' => 'Note',
+        'object_id' => 'https://danielpetrica.com/posts/1',
+        'payload' => [
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'type' => 'Create',
+            'object' => [
+                'type' => 'Note',
+                'content' => '<p>Hello &amp; welcome</p><p>Second line</p>',
+            ],
+        ],
+        'status' => 'delivered',
+        'is_incoming' => false,
+    ]);
+
+    $response = $this->actingAs($this->user)->get(route('fediverse.outbox'));
+
+    $response->assertOk();
+    $response->assertSee('Hello &amp; welcome', false);
+    $response->assertDontSee('&amp;amp;', false);
+    $response->assertSee('Second line');
+});
+
+it('does not link unsafe bookmark targets on the favorites page', function (): void {
+    Interaction::query()->create([
+        'type' => InteractionType::Bookmark,
+        'actor_id' => $this->actor->id,
+        'object_type' => 'App\Models\Post',
+        'object_id' => 'javascript:alert(1)',
+        'status' => InteractionStatus::Active,
+    ]);
+
+    Interaction::query()->create([
+        'type' => InteractionType::Bookmark,
+        'actor_id' => $this->actor->id,
+        'object_type' => 'App\Models\Post',
+        'object_id' => 'https://mastodon.social/users/alice/statuses/1',
+        'status' => InteractionStatus::Active,
+    ]);
+
+    $response = $this->actingAs($this->user)->get(route('fediverse.favorites'));
+
+    $response->assertOk();
+    $response->assertSee('javascript:alert(1)');
+    $response->assertDontSee('href="javascript:', false);
+    $response->assertSee('href="https://mastodon.social/users/alice/statuses/1"', false);
+});
+
+it('renders the remote handle without leaking blade syntax', function (): void {
+    Activity::query()->create([
+        'actor_id' => $this->actor->id,
+        'remote_actor_id' => $this->remoteActor->id,
+        'type' => 'Create',
+        'object_type' => 'Note',
+        'object_id' => 'https://mastodon.social/users/alice/statuses/1',
+        'payload' => [
+            '@context' => 'https://www.w3.org/ns/activitystreams',
+            'type' => 'Create',
+            'object' => [
+                'type' => 'Note',
+                'content' => '<p>Hello</p>',
+            ],
+        ],
+        'status' => 'delivered',
+        'is_incoming' => true,
+    ]);
+
+    $response = $this->actingAs($this->user)->get(route('fediverse.timeline'));
+
+    $response->assertOk();
+    $response->assertSee('alice@mastodon.social');
+    $response->assertDontSee('@{{', false);
+    $response->assertDontSee('{{ $', false);
 });

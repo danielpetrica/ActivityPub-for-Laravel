@@ -28,10 +28,11 @@
             @foreach ($following as $follow)
                 @php $ra = $follow->remoteActor; @endphp
                 @if ($ra)
+                    @php $safeIconUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($ra->icon_url, false); @endphp
                     <div class="card p-5 flex items-start gap-4">
                         <div class="flex-shrink-0">
-                            @if ($ra->icon_url)
-                                <img src="{{ $ra->icon_url }}" alt="" class="w-12 h-12 rounded-full">
+                            @if ($safeIconUrl)
+                                <img src="{{ $safeIconUrl }}" alt="" class="w-12 h-12 rounded-full">
                             @else
                                 <div class="w-12 h-12 rounded-full bg-gray-200 flex items-center justify-center">
                                     <span class="text-lg font-bold text-muted">{{ strtoupper(substr($ra->name ?? $ra->username, 0, 1)) }}</span>
@@ -41,7 +42,7 @@
 
                         <div class="flex-1">
                             <p class="text-sm truncate">{{ $ra->name ?? $ra->username }}</p>
-                            <p class="text-xs text-muted truncate">{{ $ra->username }}@ {{ $ra->domain }}</p>
+                            <p class="text-xs text-muted truncate">{{ $ra->username.'@'.$ra->domain }}</p>
                             <p class="text-xs text-muted mt-1">Following since {{ $follow->created_at->format('M j, Y') }}</p>
                             @if ($follow->status->value === 'pending')
                                 <span class="badge badge-yellow">Pending</span>
@@ -51,7 +52,7 @@
                             @endif
                         </div>
 
-                        <form action="{{ route('fediverse.unfollow') }}" method="POST" onsubmit="return confirm('Unfollow {{ addslashes($ra->name ?? $ra->username) }}?')">
+                        <form action="{{ route('fediverse.unfollow') }}" method="POST" onsubmit="return confirm('Unfollow this account?')">
                             @csrf
                             <input type="hidden" name="remote_actor_url" value="{{ $ra->actor_url }}">
                             <button type="submit" class="btn btn-danger btn-xs">Unfollow</button>

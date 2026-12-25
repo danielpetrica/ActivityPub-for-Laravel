@@ -57,11 +57,20 @@
 - Mention resolution is defensive: an unresolvable mention is skipped, never thrown.
 - `Update(Person)` is only emitted on explicit profile changes and never on `last_active_at` bookkeeping writes.
 - `ActorProfileContract::getProfileUrl()` documentation now matches the bundled behavior: the bundled `Actor` returns its ActivityPub actor IRI, which doubles as the content-negotiated HTML profile document (an HTML `Accept` header is served the profile page). Overriding it to return a separate HTML URL remains supported.
+- The timeline, inbox, followers and following screens no longer print raw Blade syntax in remote handles. The handle was rendered as `@{{ $activity->remoteActor->domain }}`, which Blade treats as its "escape this echo" syntax, so the literal expression leaked into the page (e.g. `danielpetrica{{ $activity->remoteActor->domain }}`). Handles are now rendered from a single concatenated expression as `user@domain`.
+- `/fediverse/discover` now renders remote actor bios as sanitized HTML again. The view had regressed to `{{ $remoteActor['summary'] }}`, so federated bios showed literal `<p>` markup instead of formatted text; timeline and inbox already used the sanitizer. All three views now share one code path.
+- Remote HTML rendering is now backed by an HTML5-DOM allowlist sanitizer (`ActivityPubHelper::sanitizeContent()`) instead of a `strip_tags()` + regex pass. Malformed markup can no longer leak through: `script`/`style`/`iframe`/`svg`/`math`/form subtrees are removed with their contents, unknown containers are unwrapped, and attributes are rebuilt from an explicit allowlist, so event handlers, inline styles and spoofed dashboard class names are dropped.
+- Remote-controlled links and image sources (avatars, media attachments, boosted-post URLs, bookmark targets, actor links) are validated with `ActivityPubHelper::safeUrl()` before reaching an `href`/`src`. `javascript:`, `data:`, scheme-relative, userinfo (`user:pass@host`) and whitespace-padded URLs are rejected; links keep `rel="tag"` for mentions/hashtags and get `rel="nofollow noopener noreferrer" target="_blank"` otherwise.
+- Outbox previews and inbox object names no longer double-escape HTML entities (they now go through `ActivityPubHelper::plainText()`), and remote actors whose `icon`/`summary`/`content` fields are unexpectedly `null`, arrays or strings no longer raise type errors or convert array-to-string warnings while rendering.
+- `RemoteActorResolver::upsertFromData()` accepts the bare-string and list-shaped ActivityStreams `icon`/`image` variants and only stores absolute http(s) avatar URLs.
+
 
 ### Security
 
 - RFC 9421 (`Signature-Input`/structured fields) support plus minimum signed-component enforcement.
 - `SsrfGuard` enforces HTTPS-only, public-IP-only outbound fetches with a `security.allowed_hosts` escape hatch, and now pins the actual connection to a validated IP (`CURLOPT_RESOLVE`) so Guzzle cannot re-resolve the hostname after validation (DNS rebinding). The curl extension is now a hard requirement (`ext-curl`), so the pin is always active instead of silently degrading to the pre-flight resolution check only.
+- Remote author-supplied HTML (post `content`, actor `summary`) is sanitized with an allowlist parser rather than a regex filter; scripting/embedded content is dropped with its subtree and every link/class/attribute is rebuilt from the allowlist. Remote-controlled `href`/`src` values are restricted to absolute http(s) URLs.
+- Inline `onsubmit` confirmations on the Fediverse followers/following screens no longer interpolate remote actor names.
 - Unknown signers are fetched synchronously through `SsrfGuard` (signed GET, timeout, response-size/content-type caps) and then verified. If a deployment prefers the old background-fetch behaviour, `http_signatures.queue_unknown_actors=true` still queues the fetch and rejects with 401 (at the cost of dropping the activity).
 - Central normalized block enforcement for all inbound activities.
 - Inbox allowlist and quotas bound hostile instances.
@@ -80,7 +89,7 @@
 - Mutating Fediverse routes require the new admin ability.
 - Stricter inbound HTTP-signature requirements (minimum signed components; unknown actors fetched off-path).
 - `ActivityRecorder::markDelivered()` was removed. It had no in-tree callers; the per-inbox delivery primitives (`recordInboxDelivery()` / `syncAggregateStatus()`) are the supported way to advance activity status.
-- `ext-curl` is now a required platform dependency (see `composer.json`).
+- `ext-curl` and `ext-dom` are now required platform dependencies (see `composer.json`).
 - Retention windows now default to 30 days for received activities and interactions (previously 90). Set the `ACTIVITYPUB_RETENTION_*` env vars to keep longer histories.
 
 ---

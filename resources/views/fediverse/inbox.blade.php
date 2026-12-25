@@ -24,26 +24,35 @@
 
                     <div class="flex-1">
                         @if ($activity->remoteActor)
+                            @php
+                                $safeIconUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($activity->remoteActor->icon_url, false);
+                                $safeActorUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($activity->remoteActor->actor_url);
+                                $remoteName = $activity->remoteActor->name ?? $activity->remoteActor->username;
+                            @endphp
                             <div class="flex items-center gap-2 mb-1">
-                                @if ($activity->remoteActor->icon_url)
-                                    <img src="{{ $activity->remoteActor->icon_url }}" alt="" class="w-6 h-6 rounded-full">
+                                @if ($safeIconUrl)
+                                    <img src="{{ $safeIconUrl }}" alt="" class="w-6 h-6 rounded-full">
                                 @endif
-                                <a href="{{ $activity->remoteActor->actor_url }}" target="_blank" rel="noopener noreferrer" class="text-sm truncate">
-                                    {{ $activity->remoteActor->name ?? $activity->remoteActor->username }}
-                                </a>
-                                <span class="text-xs text-muted">{{ $activity->remoteActor->username }}@ {{ $activity->remoteActor->domain }}</span>
+                                @if ($safeActorUrl)
+                                    <a href="{{ $safeActorUrl }}" target="_blank" rel="noopener noreferrer" class="text-sm truncate">
+                                        {{ $remoteName }}
+                                    </a>
+                                @else
+                                    <span class="text-sm truncate">{{ $remoteName }}</span>
+                                @endif
+                                <span class="text-xs text-muted">{{ $activity->remoteActor->username.'@'.$activity->remoteActor->domain }}</span>
                             </div>
                         @endif
 
                         @php
                             $object = $activity->payload['object'] ?? [];
-                            $objContent = is_array($object) ? ($object['content'] ?? null) : null;
-                            $objName = is_array($object) ? ($object['name'] ?? null) : null;
+                            $sanitizedContent = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::sanitizeContent(is_array($object) ? ($object['content'] ?? null) : null);
+                            $objName = is_array($object) ? \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::plainText($object['name'] ?? null) : '';
                         @endphp
 
-                        @if ($objContent)
-                            <div class="text-sm mt-1 post-content">{!! \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::sanitizeContent($objContent) !!}</div>
-                        @elseif ($objName)
+                        @if ($sanitizedContent !== '')
+                            <div class="text-sm mt-1 post-content">{!! $sanitizedContent !!}</div>
+                        @elseif ($objName !== '')
                             <p class="text-sm mt-1">"{{ Str::limit($objName, 100) }}"</p>
                         @endif
 

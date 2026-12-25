@@ -11,7 +11,8 @@ verification step, or a rollback caveat, it is called out explicitly.
 ## v0.15.0 (Unreleased)
 
 `v0.15.0` is a large hardening and federation-correctness release on top of the
-`v0.14.x` line. It adds a required platform dependency (`ext-curl`), a batch of
+`v0.14.x` line. It adds two required platform dependencies (`ext-curl` and
+`ext-dom`), a batch of
 new migrations, an always-on inbox audit log, inbox admission control, queued
 inbox handling by default, an admin ability for mutating Fediverse routes, and
 a number of strict-but-correct wire-format changes (collections, actor IRIs,
@@ -22,7 +23,7 @@ HTTP signatures).
 The upgrade is a standard library bump plus `composer require` / `composer
 update`, but **three things will bite you if you skip them**:
 
-1. `ext-curl` is now a hard requirement (installation fails without it).
+1. `ext-curl` and `ext-dom` are now hard requirements (installation fails without them).
 2. The inbox is processed on the queue by default — you need a worker running,
    or inbound federation stops being handled (the request still returns `202`).
 3. Mutating Fediverse routes now require an **admin** ability that must be
@@ -38,7 +39,7 @@ OAuth remain out of scope** for this package and are not covered by this guide.
 [ ] Back up the database and APP_KEY.
 [ ] composer require "danielpetrica/activitypub-for-laravel:^0.15"
     (or: composer update danielpetrica/activitypub-for-laravel)
-[ ] Confirm ext-curl is loaded:  php -m | grep -i curl
+[ ] Confirm ext-curl and ext-dom are loaded:  php -m | grep -iE 'curl|dom'
 [ ] Run a queue worker (inbox processing is queued by default).
 [ ] Ensure `php artisan schedule:run` is wired to cron (daily prune).
 [ ] Publish the config if you have not customised activitypub.php:
@@ -61,6 +62,7 @@ OAuth remain out of scope** for this package and are not covered by this guide.
 | `ext-openssl` | any | unchanged (HTTP signatures) |
 | `ext-json` | any | unchanged |
 | `ext-curl` | any | **new in v0.15.0** |
+| `ext-dom` | any | **new in v0.15.0** |
 
 `ext-curl` is now declared in `composer.json` (`"ext-curl": "*"`) and is what
 backs:
@@ -74,15 +76,21 @@ backs:
 Because curl is now required rather than optional, the pin is always active
 instead of silently degrading to the pre-flight resolution check only.
 
-Verify the extension is present before upgrading:
+`ext-dom` backs `ActivityPubHelper::sanitizeContent()`, the HTML5-parser-based
+allowlist sanitizer that renders remote actor bios (`/fediverse/discover`) and
+remote post content (timeline/inbox). The previous regex-based sanitizer did not
+handle malformed markup reliably, so DOM parsing is now required rather than
+optional.
+
+Verify the extensions are present before upgrading:
 
 ```bash
-php -m | grep -i curl
+php -m | grep -iE 'curl|dom'
 ```
 
-If that prints nothing, install the extension for your PHP build (for example
-`php8.5-curl`) before running `composer require` — Composer will refuse the
-install otherwise.
+If a line is missing, install the extension for your PHP build (for example
+`php8.5-curl` / `php8.5-dom`) before running `composer require` — Composer will
+refuse the install otherwise.
 
 ### Upgrade steps
 

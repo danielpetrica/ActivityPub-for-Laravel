@@ -43,9 +43,12 @@
 
                     <div class="flex-1">
                         @if ($activity->remoteActor)
+                            @php
+                                $safeIconUrl = \DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::safeUrl($activity->remoteActor->icon_url, false);
+                            @endphp
                             <div class="flex items-center gap-2 mb-1">
-                                @if ($activity->remoteActor->icon_url)
-                                    <img src="{{ $activity->remoteActor->icon_url }}" alt="" class="w-5 h-5 rounded-full">
+                                @if ($safeIconUrl)
+                                    <img src="{{ $safeIconUrl }}" alt="" class="w-5 h-5 rounded-full">
                                 @endif
                                 <span class="text-sm">{{ $activity->remoteActor->name ?? $activity->remoteActor->username }}</span>
                             </div>
@@ -57,8 +60,8 @@
                             $objId = is_string($activity->payload['object'] ?? null) ? $activity->payload['object'] : (is_array($object) ? ($object['id'] ?? null) : null);
                         @endphp
 
-                        @if ($objContent)
-                            <div class="text-sm mt-1">{{ Str::limit(strip_tags($objContent), 300) }}</div>
+                        @if (is_string($objContent) && trim($objContent) !== '')
+                            <div class="text-sm mt-1">{{ Str::limit(\DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper::plainText($objContent), 300) }}</div>
                         @elseif ($objId && is_string($objId))
                             <p class="text-sm text-muted mt-1 truncate">{{ $objId }}</p>
                         @endif
