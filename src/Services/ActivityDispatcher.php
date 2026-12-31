@@ -5,6 +5,7 @@ namespace DanielPetrica\LaravelActivityPub\Services;
 use Closure;
 use DanielPetrica\LaravelActivityPub\Enums\FollowerStatus;
 use DanielPetrica\LaravelActivityPub\Jobs\DeliverActivity;
+use DanielPetrica\LaravelActivityPub\Jobs\DeliverForwardedActivity;
 use DanielPetrica\LaravelActivityPub\Models\ActivityDelivery;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
 use DanielPetrica\LaravelActivityPub\Models\Follower;
@@ -48,6 +49,48 @@ final class ActivityDispatcher
                 $this->dispatchToInbox(
                     inboxUrl: $inboxUrl,
                     activityId: $activityId,
+                    actorId: $localActor->id,
+                );
+            }
+        };
+
+        $this->eachAcceptedFollower(actorId: $localActor->id, callback: $dispatchBatch);
+    }
+
+    /**
+     * Queue an arbitrary activity payload to every accepted follower of the
+     * local actor, excluding the given inbox URLs.
+     *
+     * Used to forward an inbound reply to the author's followers, matching
+     * Mastodon's forward-for-reply behaviour. The request is signed by the
+     * local actor; the payload keeps its original remote actor.
+     *
+     * @param  array<string, mixed>  $activity
+     * @param  list<string>  $excludeInboxUrls
+     */
+    public function dispatchPayloadToFollowers(Actor $localActor, array $activity, array $excludeInboxUrls = []): void
+    {
+        if (! config('activitypub.federation.enabled')) {
+            return;
+        }
+
+        $dispatchBatch = function ($followers) use ($localActor, $activity, $excludeInboxUrls): void {
+            $groups = [];
+
+            foreach ($followers as $follower) {
+                $inboxUrl = $this->inboxUrlFor(remoteActor: $follower->remoteActor);
+
+                if (in_array($inboxUrl, $excludeInboxUrls, true)) {
+                    continue;
+                }
+
+                $groups[$inboxUrl] = true;
+            }
+
+            foreach (array_keys($groups) as $inboxUrl) {
+                DeliverForwardedActivity::dispatch(
+                    inboxUrl: $inboxUrl,
+                    activity: $activity,
                     actorId: $localActor->id,
                 );
             }

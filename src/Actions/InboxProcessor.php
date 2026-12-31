@@ -576,6 +576,20 @@ final class InboxProcessor
             $add($object['object'] ?? null);
             $add($object['url'] ?? null);
 
+            $inReplyTo = $object['inReplyTo'] ?? null;
+
+            if (is_string($inReplyTo)) {
+                $add($inReplyTo);
+            } elseif (is_array($inReplyTo)) {
+                foreach ($inReplyTo as $target) {
+                    if (is_string($target)) {
+                        $add($target);
+                    } elseif (is_array($target)) {
+                        $add($target['id'] ?? null);
+                    }
+                }
+            }
+
             $attributedTo = $object['attributedTo'] ?? null;
 
             if (is_string($attributedTo)) {

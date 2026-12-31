@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $id
  * @property string $actor_url
  * @property string $inbox_url
+ * @property string|null $shared_inbox_url
  * @property string|null $public_key_pem
  * @property string $username
  * @property string $domain

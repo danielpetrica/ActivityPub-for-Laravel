@@ -121,6 +121,9 @@ return [
         'max_delivery_attempts' => 3,
         'delivery_timeout' => 10,
         'resolve_timeout' => env('ACTIVITYPUB_RESOLVE_TIMEOUT', 10),
+        // Forward inbound replies to local content to the author's followers,
+        // matching Mastodon's forward_for_reply behaviour.
+        'forward_replies' => env('ACTIVITYPUB_FORWARD_REPLIES', true),
     ],
 
     /*

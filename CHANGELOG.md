@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.4] - 2027-01-01
+
+### Added
+
+- Inbound replies to local content are forwarded to the local author's accepted followers (excluding the replier's inbox), matching Mastodon's `forward_for_reply` behaviour so followers see the conversation in their timelines. Controlled by `federation.forward_replies` / `ACTIVITYPUB_FORWARD_REPLIES` (default true).
+- Replies addressed only through the local post's `inReplyTo` (without `to`/`cc`) now resolve the local actor during inbox processing.
+
+### Fixed
+
+- Forwarded replies keep the original remote actor in the payload and are signed by the local author's actor when delivered to followers.
+
 ## [0.16.3] - 2026-12-31
 
 ### Fixed
