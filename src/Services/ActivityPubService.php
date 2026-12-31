@@ -15,7 +15,9 @@ use DanielPetrica\LaravelActivityPub\Models\Activity;
 use DanielPetrica\LaravelActivityPub\Models\Actor;
 use DanielPetrica\LaravelActivityPub\Models\Follower;
 use DanielPetrica\LaravelActivityPub\Models\RemoteActor;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -62,21 +64,87 @@ final class ActivityPubService
             content: $content,
             mentions: $this->resolveMentions(content: $content->getActivityPubContent()),
         );
-        $activity = $this->activityBuilder->buildActivity(type: 'Update', actor: $actor, object: $object);
+        $object['updated'] = $this->resolveContentUpdatedAt(content: $content);
 
         $localActor = $this->resolveLocalActor(actor: $actor);
 
-        if ($localActor !== null) {
-            $record = $this->recordActivity(
-                localActor: $localActor,
-                type: ActivityType::Update,
-                remoteActor: null,
-                payload: $activity,
-            );
-
-            $this->dispatcher->dispatchToFollowers(localActor: $localActor, activityId: $record->id);
-            $this->deliverToMentions(actor: $actor, activity: $activity, activityId: $record->id, content: $content->getActivityPubContent());
+        if ($localActor === null) {
+            return;
         }
+
+        // Mastodon only applies an edit when the object carries `updated`,
+        // and a save that changed no federated field should not fan out a
+        // redundant Update to every follower. Compare the built object with
+        // the last outbound Create/Update, ignoring the timestamps.
+        if ($this->isUnchangedUpdate(localActor: $localActor, objectId: $content->getActivityPubId(), object: $object)) {
+            return;
+        }
+
+        $activity = $this->activityBuilder->buildActivity(type: 'Update', actor: $actor, object: $object);
+
+        $record = $this->recordActivity(
+            localActor: $localActor,
+            type: ActivityType::Update,
+            remoteActor: null,
+            payload: $activity,
+        );
+
+        $this->dispatcher->dispatchToFollowers(localActor: $localActor, activityId: $record->id);
+        $this->deliverToMentions(actor: $actor, activity: $activity, activityId: $record->id, content: $content->getActivityPubContent());
+    }
+
+    private function resolveContentUpdatedAt(FederatableContentContract $content): string
+    {
+        if ($content instanceof Model) {
+            $updatedAt = $content->getAttribute('updated_at');
+
+            if ($updatedAt instanceof \DateTimeInterface) {
+                return Carbon::instance($updatedAt)->toIso8601String();
+            }
+
+            if (is_string($updatedAt) && $updatedAt !== '') {
+                return Carbon::parse($updatedAt)->toIso8601String();
+            }
+        }
+
+        return now()->toIso8601String();
+    }
+
+    /**
+     * @param  array<string, mixed>  $object
+     */
+    private function isUnchangedUpdate(Actor $localActor, string $objectId, array $object): bool
+    {
+        $previous = Activity::query()
+            ->where('actor_id', '=', $localActor->id)
+            ->where('is_incoming', '=', false)
+            ->where('object_id', '=', $objectId)
+            ->whereIn('type', [ActivityType::Create->value, ActivityType::Update->value])
+            ->orderByDesc('id')
+            ->first();
+
+        if ($previous === null) {
+            return false;
+        }
+
+        $previousObject = $previous->payload['object'] ?? null;
+
+        if (! is_array($previousObject)) {
+            return false;
+        }
+
+        return $this->normalizeForComparison($previousObject) == $this->normalizeForComparison($object);
+    }
+
+    /**
+     * @param  array<string, mixed>  $object
+     * @return array<string, mixed>
+     */
+    private function normalizeForComparison(array $object): array
+    {
+        unset($object['updated'], $object['published']);
+
+        return $object;
     }
 
     public function sendDelete(string $objectId, ActorContract $actor): void

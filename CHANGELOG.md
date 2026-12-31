@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.3] - 2026-12-31
+
+### Fixed
+
+- Outbound `Update` objects now carry an `updated` timestamp from the content model's `updated_at` (falling back to now). Mastodon ignores status edits when this field is missing, so content changes never reached remote servers.
+- A save that changed no federated field no longer records and delivers a redundant `Update` to every follower. The built object is compared with the last outbound Create/Update, ignoring the `updated` and `published` timestamps.
+- A change to only the `published` date is treated as a no-op update for the same reason: ActivityPub servers cannot reorder existing statuses from an Update.
+
 ## [0.15.0] - Unreleased
 
 ### Added

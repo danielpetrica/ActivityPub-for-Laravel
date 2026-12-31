@@ -205,7 +205,8 @@ it('normalizes nested to/cc for sendCreateForActor with an explicit to', functio
 });
 
 it('records a flat to/cc for sendUpdate', function (): void {
-    $post = ToCcTestPost::query()->create(['title' => 'Hello']);
+    $post = new ToCcTestPost(['title' => 'Hello']);
+    $post->saveQuietly();
 
     app(ActivityPubService::class)->sendUpdate(content: $post);
 
