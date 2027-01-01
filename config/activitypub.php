@@ -41,6 +41,9 @@ return [
     */
     'profile' => [
         'links' => [],
+        // Append the actor's updated_at to the featured collection URL so a
+        // changed pin is fetched fresh instead of from an edge cache.
+        'featured_cache_bust' => false,
     ],
 
     /*

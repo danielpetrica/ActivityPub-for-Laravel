@@ -21,6 +21,15 @@ final class ActorResource extends JsonResource
     public function toArray(Request $request): array
     {
         $url = $this->resource->actor_id;
+        $featuredUrl = $url.'/featured';
+
+        if (config('activitypub.profile.featured_cache_bust', false)) {
+            $updatedAt = $this->resource->updated_at ?? null;
+            $version = $updatedAt instanceof \DateTimeInterface
+                ? $updatedAt->getTimestamp()
+                : now()->timestamp;
+            $featuredUrl .= '?v='.$version;
+        }
 
         $actor = [
             '@context' => [
@@ -41,7 +50,7 @@ final class ActorResource extends JsonResource
             'outbox' => $this->resource->outbox_url,
             'followers' => $this->resource->followers_url,
             'following' => $this->resource->following_url,
-            'featured' => $url.'/featured',
+            'featured' => $featuredUrl,
             'manuallyApprovesFollowers' => $this->resource->manually_approves_followers,
             'published' => $this->resource->published?->toIso8601String(),
             'discoverable' => $this->resource->discoverable,

@@ -35,14 +35,28 @@ final class FeaturedController extends Controller
         $totalItems = count($items);
         $totalPages = max((int) ceil($totalItems / $perPage), 1);
 
-        $collectionId = $actor->actor_id.'/featured';
+        $requestedVersion = $request->query('v');
+        $version = is_string($requestedVersion)
+            && preg_match('/^[A-Za-z0-9._-]{1,64}$/', $requestedVersion) === 1
+            ? $requestedVersion
+            : null;
+        $collectionId = $actor->actor_id.'/featured'.($version !== null ? '?v='.rawurlencode($version) : '');
+        $pageUrl = static function (int $page) use ($actor, $version): string {
+            $params = ['page' => $page];
+
+            if ($version !== null) {
+                $params['v'] = $version;
+            }
+
+            return $actor->actor_id.'/featured?'.http_build_query($params);
+        };
 
         if ($requestedPage === null) {
             return $this->activityPubResponse($request, OrderedCollection::make(
                 id: $collectionId,
                 totalItems: $totalItems,
-                first: $collectionId.'?page=1',
-                last: $collectionId.'?page='.$totalPages,
+                first: $pageUrl(1),
+                last: $pageUrl($totalPages),
             ));
         }
 
@@ -51,12 +65,12 @@ final class FeaturedController extends Controller
         $pageItems = array_slice($items, ($page - 1) * $perPage, $perPage);
 
         return $this->activityPubResponse($request, OrderedCollection::makePage(
-            id: $collectionId.'?page='.$page,
+            id: $pageUrl($page),
             partOf: $collectionId,
             items: $pageItems,
             totalItems: $totalItems,
-            next: $page < $totalPages ? $collectionId.'?page='.($page + 1) : null,
-            prev: $page > 1 ? $collectionId.'?page='.($page - 1) : null,
+            next: $page < $totalPages ? $pageUrl($page + 1) : null,
+            prev: $page > 1 ? $pageUrl($page - 1) : null,
         ));
     }
 

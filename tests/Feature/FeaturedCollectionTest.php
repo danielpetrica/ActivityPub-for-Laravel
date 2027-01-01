@@ -207,3 +207,28 @@ it('exposes the featured collection on the actor resource', function (): void {
 
     expect($json['featured'])->toBe($actor->actor_id.'/featured');
 });
+
+it('propagates a cache-busting version through the featured collection links', function (): void {
+    $actor = createFeaturedActor(username: 'featuredversion');
+    $pinned = FeaturedPost::query()->create(['actor_id' => $actor->id, 'pinned' => true, 'body' => 'Pinned']);
+
+    config()->set('activitypub.federatable_models', [FeaturedPost::class]);
+
+    $top = $this->getJson(
+        uri: route(name: 'activitypub.actor.featured', parameters: ['actor' => $actor->username]).'?v=123',
+        headers: ['Accept' => 'application/activity+json'],
+    )->json();
+
+    expect($top['id'])->toBe($actor->actor_id.'/featured?v=123')
+        ->and($top['first'])->toBe($actor->actor_id.'/featured?page=1&v=123')
+        ->and($top['last'])->toBe($actor->actor_id.'/featured?page=1&v=123');
+
+    $page = $this->getJson(
+        uri: route(name: 'activitypub.actor.featured', parameters: ['actor' => $actor->username]).'?page=1&v=123',
+        headers: ['Accept' => 'application/activity+json'],
+    )->json();
+
+    expect($page['id'])->toBe($actor->actor_id.'/featured?page=1&v=123')
+        ->and($page['partOf'])->toBe($actor->actor_id.'/featured?v=123')
+        ->and($page['orderedItems'])->toContain($pinned->getActivityPubId());
+});

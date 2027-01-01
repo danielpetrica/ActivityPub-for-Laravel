@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.16.6] - 2027-01-01
+
+### Added
+
+- Optional `profile.featured_cache_bust` appends the actor's `updated_at` to the `featured` URL, and the featured collection now carries that version query through its `first`/`last`/page links. This bypasses edge caches when the pinned post changes.
+
 ## [0.16.5] - 2027-01-01
 
 ### Added

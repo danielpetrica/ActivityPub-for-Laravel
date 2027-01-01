@@ -79,3 +79,18 @@ it('includes profile links in an Update(Person) activity', function (): void {
         ->and($update->payload['object']['attachment'][0]['name'])->toBe('Website')
         ->and($update->payload['object']['attachment'][0]['value'])->toContain('https://danielpetrica.com');
 });
+
+it('can cache-bust the actor featured collection URL', function (): void {
+    config()->set('activitypub.profile.featured_cache_bust', true);
+
+    $actor = createProfileLinksActor(username: 'cachebustactor');
+
+    $response = $this->getJson(
+        uri: route(name: 'activitypub.actor', parameters: ['actor' => 'cachebustactor']),
+        headers: ['Accept' => 'application/activity+json'],
+    );
+
+    $response->assertOk();
+
+    expect($response->json('featured'))->toMatch('/^'.preg_quote($actor->actor_id, '/').'\/featured\?v=\d+$/');
+});
