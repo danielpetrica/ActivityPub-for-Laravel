@@ -2,6 +2,7 @@
 
 namespace DanielPetrica\LaravelActivityPub\Http\Resources;
 
+use DanielPetrica\LaravelActivityPub\Helpers\ActivityPubHelper;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -75,6 +76,12 @@ final class ActorResource extends JsonResource
             ];
         }
 
+        $profileLinks = $this->profileLinks();
+
+        if ($profileLinks !== []) {
+            $actor['attachment'] = $profileLinks;
+        }
+
         // Opt-in flags. Neither is part of the base actor model, so they only
         // appear when a consumer's model explicitly exposes them — keeping the
         // default payload unchanged.
@@ -89,6 +96,55 @@ final class ActorResource extends JsonResource
         }
 
         return $actor;
+    }
+
+    /**
+     * Profile fields (Mastodon's "links" under the bio) from
+     * `activitypub.profile.links`. Each entry is `['name' => ..., 'url' => ...]`
+     * with an optional `display` label. Unsafe URLs are skipped.
+     *
+     * @return list<array{type: string, name: string, value: string}>
+     */
+    protected function profileLinks(): array
+    {
+        $configured = config('activitypub.profile.links', []);
+
+        if (! is_array($configured)) {
+            return [];
+        }
+
+        $attachments = [];
+
+        foreach ($configured as $link) {
+            if (! is_array($link)) {
+                continue;
+            }
+
+            $name = $link['name'] ?? null;
+            $url = $link['url'] ?? $link['value'] ?? null;
+
+            if (! is_string($name) || trim($name) === '' || ! is_string($url)) {
+                continue;
+            }
+
+            $url = trim($url);
+            $safeUrl = ActivityPubHelper::safeUrl($url, false);
+
+            if ($safeUrl === null) {
+                continue;
+            }
+
+            $display = $link['display'] ?? preg_replace('#^https?://(?:www\.)?#i', '', rtrim($safeUrl, '/'));
+            $display = is_string($display) && $display !== '' ? $display : $safeUrl;
+
+            $attachments[] = [
+                'type' => 'PropertyValue',
+                'name' => trim($name),
+                'value' => '<a href="'.htmlspecialchars($safeUrl, ENT_QUOTES | ENT_HTML5, 'UTF-8').'" rel="me nofollow noopener noreferrer" target="_blank">'.htmlspecialchars($display, ENT_QUOTES | ENT_HTML5, 'UTF-8').'</a>',
+            ];
+        }
+
+        return $attachments;
     }
 
     /**

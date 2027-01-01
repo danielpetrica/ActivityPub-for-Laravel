@@ -30,6 +30,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Actor Profile Fields
+    |--------------------------------------------------------------------------
+    |
+    | Links shown under the bio on Mastodon and other ActivityPub clients
+    | (the actor `attachment` array of PropertyValue objects). Configure each
+    | entry as ['name' => 'Website', 'url' => 'https://example.com'].
+    | Mastodon displays at most four fields.
+    |
+    */
+    'profile' => [
+        'links' => [],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Routes
     |--------------------------------------------------------------------------
     |

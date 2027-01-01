@@ -34,6 +34,7 @@ The PHP 8.5 and Laravel 13 floor is **intentional**, not an oversight. This pack
 
 **Protocol**
 - Actor profiles (Person, ActivityStreams JSON-LD) with stable, absolute actor IRIs
+- Configurable profile links (`profile.links`) exposed as `PropertyValue` attachments for Mastodon-style profile fields
 - Collection endpoints (inbox, outbox, followers, following, featured) return a top-level `OrderedCollection`; the items live on `OrderedCollectionPage` documents reachable through `?page=N` (real, spec-compliant pagination)
 - WebFinger discovery (JRD format), NodeInfo 2.0 and host-meta endpoints completed (scheme, profile-page/subscribe links)
 - Featured/endorsed collections

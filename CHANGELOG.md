@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.16.5] - 2027-01-01
+
+### Added
+
+- Configurable actor profile links (`activitypub.profile.links`) serialised as ActivityStreams `PropertyValue` attachments — the links Mastodon shows under the profile bio. Unsafe URLs are skipped, and the fields are included in both the actor document and `Update(Person)` activities.
+
 ## [0.16.4] - 2027-01-01
 
 ### Added
